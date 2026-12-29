@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <script>
+      // LINE の中のブラウザで開かれたら、Safari などのふつうのブラウザで開き直す（LINE の公式の方法。音や画面の動きがちがうため）
+      if (/\bLine\//i.test(navigator.userAgent) && location.search.indexOf("openExternalBrowser") < 0)
+        location.replace(location.pathname + (location.search ? location.search + "&" : "?") + "openExternalBrowser=1");
+    </script>
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no">
+    <title>食べられてたまるか！｜回転寿司サバイバル</title>
+    <meta name="description" content="あなたは回転寿司のお寿司。流れてくるネタをよけ、お客さんの手から逃げて、閉店まで生き残れ！ 高級（90秒）はクリアできる人がいたら、すごい。無料・インストールなし。">
+    <!-- X などにリンクを貼ったときに出る絵と説明。サイトの住所が変わったら、下の2か所も直す -->
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="食べられてたまるか！">
+    <meta property="og:description" content="お寿司になって、閉店まで逃げ切れ！ 高級（90秒）はクリアできる人がいたら、すごい。">
+    <meta property="og:url" content="https://taberaretetamaruka.pages.dev/">
+    <meta property="og:image" content="https://taberaretetamaruka.pages.dev/ogp.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="icon.png">
+    <link rel="apple-touch-icon" href="icon.png">
+    <style>
+      html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #1c0f10; color: #fff;
+        font-family: sans-serif; -webkit-user-select: none; user-select: none;
+        -webkit-touch-callout: none; overscroll-behavior: none; }
+      #unity-canvas { position: fixed; left: 0; top: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+      .box { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; text-align: center; }
+      #loading h1 { font-size: 7vmin; margin: 0 0 4vmin; }
+      #bar { width: 60vw; max-width: 420px; height: 14px; background: #4a2a2c; border-radius: 7px; overflow: hidden; }
+      #fill { width: 0; height: 100%; background: #f0b020; }
+      #rotate { display: none; background: #1c0f10; font-size: 6vmin; z-index: 2; }
+      #link { display: none; position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 3;
+        background: #fff; color: #111; padding: 12px 22px; border-radius: 12px; font-weight: bold; text-decoration: none; }
+      /* スマホを縦に持っているときは、横向きのお願いを出す */
+      @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
+    </style>
+  </head>
+  <body>
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <div id="loading" class="box">
+      <h1>食べられてたまるか！</h1>
+      <div id="bar"><div id="fill"></div></div>
+      <p>開店準備中… <span id="percent">0</span>%</p>
+    </div>
+    <div id="rotate" class="box">スマホを横向きにしてください</div>
+    <a id="link" target="_blank" rel="noopener">ここを押すと X が開きます</a>
+    <script>
+      // 指をすべらせたときに、ページが動いたり拡大されたりしないようにする（iPhone の Safari 向け）
+      ["touchmove", "gesturestart", "dblclick"].forEach(function (name) {
+        document.addEventListener(name, function (e) { e.preventDefault(); }, { passive: false });
+      });
+      window.sushiShowLink = function (address) {
+        var link = document.getElementById("link");
+        link.href = address;
+        link.style.display = "block";
+        link.onclick = function () { link.style.display = "none"; };
+        setTimeout(function () { link.style.display = "none"; }, 8000);
+      };
+    </script>
+    <script>
+      // スマホで音が出るようにする。Unity が作る「音の出口」を覚えておき、触るたびに、止まっていたら動かす。
+      // （Unity は「suspended」のときしか動かさないので、iPhone の「interrupted」のままだと音が出ない）
+      (function () {
+        var Base = window.AudioContext || window.webkitAudioContext, outs = [], tried = 0, failed = "";
+        if (!Base) return;
+        function Out(options) { var c = options ? new Base(options) : new Base(); outs.push(c); return c; }
+        Out.prototype = Base.prototype;
+        window.AudioContext = Out;
+        // 古い iPhone は、無音の音声を1つ流しておくと、マナーモードでも音が出る
+        var quiet = null;
+        function wake() {
+          outs.forEach(function (c) {
+            if (c.state === "running" || c.state === "closed") return;
+            tried++;
+            c.resume().catch(function (e) { failed = String(e); });
+          });
+          if (!navigator.audioSession && /iPhone|iPad|iPod/.test(navigator.userAgent) && !quiet) {
+            quiet = new Audio("data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=");
+            quiet.loop = true;
+            quiet.play().catch(function () { quiet = null; });
+          }
+        }
+        ["touchend", "pointerup", "click", "keydown"].forEach(function (name) { window.addEventListener(name, wake, true); });
+        document.addEventListener("visibilitychange", function () { if (!document.hidden) wake(); });
+
+        // 住所の後ろに ?sound を付けると、音の状態を左上に出す（音が出ないときに調べる用）
+        if (location.search.indexOf("sound") < 0) return;
+        var box = document.createElement("div");
+        box.style.cssText = "position:fixed;left:8px;top:8px;z-index:9;background:rgba(0,0,0,.75);color:#fff;padding:6px 10px;font:14px/1.5 sans-serif;pointer-events:none";
+        document.addEventListener("DOMContentLoaded", function () { document.body.appendChild(box); });
+        setInterval(function () {
+          var c = outs[0], os = (navigator.userAgent.match(/OS (\d+_\d+)|Android [\d.]+/) || ["?"])[0];
+          box.textContent = "音：" + (c ? c.state + " / " + c.currentTime.toFixed(1) + "秒 / " + c.sampleRate : "まだ") + " / 種類 " +
+            (navigator.audioSession ? navigator.audioSession.type : "なし") + " / 試した " + tried + " / " + os + (failed ? " / " + failed : "");
+        }, 300);
+      })();
+    </script>
+    <script>
+      // 早く始めるための工夫：圧縮されたファイルを、受け取りながらブラウザに展開してもらう。
+      // （何もしないと、全部受け取ったあとで Unity が展開するので、その分待つ）
+      // 古いブラウザなど、できないときは何もしない（今までどおり Unity が展開する）
+      (function () {
+        if (!window.DecompressionStream || !window.ReadableStream || !window.fetch) return;
+        var original = window.fetch;
+        window.fetch = function (target, options) {
+          var url = String(target && target.url || target);
+          return original.call(window, target, options).then(function (response) {
+            if (url.indexOf(".unityweb") < 0 || response.status !== 200 || !response.body) return response;
+            var reader = response.body.getReader();
+            return reader.read().then(function (first) {
+              // 先頭の2文字で、圧縮されたままかどうかを見分ける
+              var packed = first.value && first.value[0] === 0x1f && first.value[1] === 0x8b;
+              var stream = new ReadableStream({
+                start: function (c) { if (first.value) c.enqueue(first.value); if (first.done) c.close(); },
+                pull: function (c) {
+                  return reader.read().then(function (part) { if (part.done) c.close(); else c.enqueue(part.value); });
+                },
+                cancel: function (why) { return reader.cancel(why); }
+              });
+              var headers = new Headers(response.headers);
+              var size = parseInt(headers.get("Content-Length"));
+              if (packed) {
+                stream = stream.pipeThrough(new DecompressionStream("gzip"));
+                // 進み具合の表示用に、展開したあとのおよその大きさを伝える
+                if (size) headers.set("Content-Length", Math.ceil(size * (url.indexOf(".wasm") > 0 ? 3.9 : 2)));
+              }
+              return new Response(stream, { status: 200, headers: headers });
+            });
+          });
+        };
+      })();
+    </script>
+    <script>
+      // 遊ばれた回数を数える（このサイトだけ）。送るのは「開いた・始めた・終わった」、難しさ、秒数、
+      // それと「このブラウザで初めてか」「今日初めてか」だけ。名前や、人を見分ける番号は送らない。
+      // 作った人の分を外すときは、/kazu のページで「数えない」を選ぶ
+      (function () {
+        if (location.hostname !== "taberaretetamaruka.pages.dev" && location.port !== "8788") return;
+        // LINE の中で開いて、ふつうのブラウザに移るところなら、移った先で数える
+        if (/\bLine\//i.test(navigator.userAgent) && location.search.indexOf("openExternalBrowser") < 0) return;
+        var box = {};
+        try { box = window.localStorage; } catch (e) { }
+        window.sushiCount = function (kind, mode, result, seconds) {
+          try {
+            if (box.sushiNoCount) return;
+            var today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);   // 日本の日付
+            var last = box["sushiDay_" + kind];
+            box["sushiDay_" + kind] = today;
+            var body = JSON.stringify({ kind: kind, mode: mode, result: result, seconds: seconds, first: !last, today: last !== today });
+            if (!navigator.sendBeacon || !navigator.sendBeacon("/api/count", body))
+              fetch("/api/count", { method: "POST", body: body, keepalive: true }).catch(function () { });
+          } catch (e) { }   // 数えられなくても、ゲームは止めない
+        };
+        window.sushiCount("open", 0, "", 0);
+      })();
+    </script>
+    <script src="Build/{{{ LOADER_FILENAME }}}"></script>
+    <script>
+      var canvas = document.getElementById("unity-canvas");
+      createUnityInstance(canvas, {
+        dataUrl: "Build/{{{ DATA_FILENAME }}}",
+        frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+        codeUrl: "Build/{{{ CODE_FILENAME }}}",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+        productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+        productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+        // 画面が細かいスマホで重くなりすぎないようにする
+        devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2)
+      }, function (progress) {
+        document.getElementById("fill").style.width = (progress * 100) + "%";
+        document.getElementById("percent").textContent = Math.floor(progress * 100);
+      }).then(function () {
+        document.getElementById("loading").style.display = "none";
+        canvas.focus();
+      }).catch(function (message) {
+        alert(message);
+      });
+    </script>
+  </body>
+</html>

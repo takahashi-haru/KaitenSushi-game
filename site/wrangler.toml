@@ -1,0 +1,9 @@
+# 専用サイト（Cloudflare Pages）の設定。この site フォルダの中で wrangler を使う
+name = "taberaretetamaruka"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "../Builds/Web"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "taberaretetamaruka-kazu"
+database_id = "178df94a-1fd2-411d-82a1-ac138d3ba83f"

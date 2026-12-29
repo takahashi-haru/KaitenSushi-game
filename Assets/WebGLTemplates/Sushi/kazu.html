@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="no-referrer">
+    <title>遊ばれた数｜食べられてたまるか！</title>
+    <style>
+      :root { color-scheme: light dark; --page: #f7f5f2; --card: #ffffff; --ink: #191919; --sub: #666666; --line: #e7e7e7; --base: #c2c2c2; --bar: #2a78d6; }
+      @media (prefers-color-scheme: dark) { :root { --page: #101010; --card: #191919; --ink: #efefef; --sub: #9c9c9c; --line: #303030; --base: #474747; --bar: #3987e5; } }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.6 -apple-system, "Hiragino Sans", sans-serif; }
+      main { max-width: 820px; margin: 0 auto; padding: 24px 16px 60px; }
+      h1 { font-size: 22px; margin: 0; } h2 { font-size: 16px; margin: 0 0 12px; }
+      .sub { color: var(--sub); font-size: 13px; margin: 4px 0 0; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+      .row button { font: inherit; font-size: 14px; min-height: 40px; padding: 6px 16px; border-radius: 20px; border: 1px solid var(--base); background: var(--card); color: var(--ink); cursor: pointer; }
+      .row button[aria-pressed=true] { background: var(--ink); color: var(--card); border-color: var(--ink); }
+      .gap { width: 12px; } .line { width: 100%; }
+      .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 12px; }
+      .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+      .tiles .card { margin: 0; } .tiles { margin-bottom: 12px; }
+      .tiles span { color: var(--sub); font-size: 13px; } .tiles b { display: block; font-size: 32px; line-height: 1.3; font-weight: 600; }
+      #bars { display: flex; align-items: flex-end; height: 170px; gap: 2px; border-bottom: 1px solid var(--base); }
+      #bars div { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; font-size: 13px; }
+      #bars i { display: block; width: 100%; max-width: 44px; background: var(--bar); border-radius: 4px 4px 0 0; }
+      #bars div:hover i, #bars div:focus i { opacity: .75; } #bars div:focus { outline: 2px solid var(--bar); }
+      #ticks { display: flex; gap: 2px; color: var(--sub); font-size: 12px; } #ticks span { flex: 1; text-align: center; }
+      #tip { min-height: 1.6em; margin: 8px 0 0; font-size: 13px; color: var(--sub); }
+      .scroll { overflow-x: auto; }
+      table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+      th, td { padding: 8px 6px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; } th { color: var(--sub); font-weight: 500; }
+      th:first-child, td:first-child { text-align: left; }
+      label { font-size: 14px; } #message { padding: 40px 0; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>遊ばれた数</h1>
+      <p class="sub">日付は日本時間。<span id="when"></span></p>
+      <p id="message">読み込み中…</p>
+      <div id="all" hidden>
+        <div class="row" id="filters"></div>
+        <div class="tiles" id="tiles"></div>
+        <section class="card">
+          <h2>何秒で負けたか（回数）</h2>
+          <div id="bars"></div><div id="ticks"></div><p id="tip"></p>
+        </section>
+        <section class="card"><h2>難しさごと</h2><div class="scroll" id="modes"></div></section>
+        <section class="card"><h2>日ごと</h2><div class="scroll" id="days"></div></section>
+        <section class="card">
+          <label><input type="checkbox" id="skip"> このブラウザで、専用サイトで遊んだ分は数えない（作った人の確認用）</label>
+          <p class="sub">「人」は、ブラウザの数です。同じ人がスマホとパソコンで遊ぶと2人になります。
+            専用サイトは開いたとき、unityroom は読み込みが終わったときに「開いた」と数えます。
+            「途中」は、終わる前にページを閉じた回数（いま遊んでいる人も入ります）。</p>
+        </section>
+      </div>
+    </main>
+    <script>
+      const NAMES = ["初級", "中級", "高級"], $ = (id) => document.getElementById(id);
+      const store = (() => { try { return window.localStorage; } catch (e) { return {}; } })();
+      // 住所の # の後ろが合言葉。サーバーの記録に残らないように # を使っている
+      const key = decodeURIComponent(location.hash.slice(1)) || store.sushiKey || "";
+      let all = [], rows = [], site = "", range = "all", mode = -1;
+      const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+      const sum = (list, f) => list.reduce((a, r) => a + f(r), 0);
+      const comma = (n) => n.toLocaleString("ja-JP");
+      const table = (head, body) => "<table><tr>" + head.map((h) => "<th>" + h + "</th>").join("") + "</tr>"
+        + body.map((r) => "<tr>" + r.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("") + "</table>";
+
+      // 選んだ行から、画面に出す数字をまとめる。people は「はじめて」か「その日はじめて」の数
+      function total(list, people) {
+        const of = (k) => list.filter((r) => r.kind === k), end = of("end"), n = sum(end, (r) => r.n), plays = sum(of("start"), (r) => r.n);
+        return { opened: sum(of("open"), (r) => r[people]), players: sum(of("start"), (r) => r[people]), plays,
+          clear: sum(end.filter((r) => r.result === "clear"), (r) => r.n), caught: sum(end.filter((r) => r.result === "caught"), (r) => r.n),
+          knocked: sum(end.filter((r) => r.result === "knocked"), (r) => r.n), left: Math.max(0, plays - n),
+          average: n ? (sum(end, (r) => r.sec * r.n) / n).toFixed(0) + "秒" : "ー", best: n ? Math.max(...end.map((r) => r.sec)) + "秒" : "ー" };
+      }
+
+      function draw() {
+        rows = all.filter((r) => !site || r.site === site);
+        const inRange = rows.filter((r) => range === "all" || r.day === today()), people = range === "all" ? "firsts" : "todays";
+        const picked = inRange.filter((r) => mode < 0 || r.mode === mode);
+        const buttons = [["site", "", "すべての場所"], ["site", "web", "専用サイト"], ["site", "unityroom", "unityroom"], 0, ["range", "all", "全部"], ["range", "today", "今日"], null, ["mode", -1, "すべての難しさ"], ...NAMES.map((n, i) => ["mode", i, n])];
+        $("filters").innerHTML = buttons.map((b) => b ? `<button data-k="${b[0]}" data-v="${b[1]}" aria-pressed="${({ site, range, mode })[b[0]] === b[1]}">${b[2]}</button>` : b === 0 ? '<span class="line"></span>' : '<span class="gap"></span>').join("");
+        const whole = total(inRange, people), t = total(picked, people);
+        $("tiles").innerHTML = [["ページを開いた人", comma(whole.opened)], ["遊んだ人", comma(whole.players)], ["遊んだ回数", comma(t.plays)], ["クリア", comma(t.clear)], ["平均で生き残った", t.average]]
+          .map((x) => `<div class="card"><span>${x[0]}</span><b>${x[1]}</b></div>`).join("");
+
+        const bins = Array(9).fill(0);
+        picked.filter((r) => r.kind === "end" && r.result !== "clear").forEach((r) => { bins[Math.min(8, Math.floor(r.sec / 10))] += r.n; });
+        const top = Math.max(1, ...bins), lost = bins.reduce((a, b) => a + b, 0);
+        $("bars").innerHTML = bins.map((n, i) => `<div tabindex="0" data-t="${i * 10}〜${i * 10 + 9}秒：${comma(n)}回（${lost ? Math.round(n / lost * 100) : 0}%）">${n || ""}<i style="height:${n ? Math.max(3, n / top * 140) : 0}px"></i></div>`).join("");
+        $("ticks").innerHTML = bins.map((n, i) => `<span>${i * 10}〜</span>`).join("");
+        $("tip").textContent = lost ? "棒に触れると、くわしい数が出ます" : "まだ記録がありません";
+
+        $("modes").innerHTML = table(["", "遊んだ回数", "つかまった", "ぶつかった", "途中", "クリア", "平均", "最長"], NAMES.map((name, i) => {
+          const m = total(inRange.filter((r) => r.mode === i && r.kind !== "open"), people);
+          return [name, m.plays, m.caught, m.knocked, m.left, m.clear, m.average, m.best].map((v) => typeof v === "number" ? comma(v) : v);
+        }));
+        const days = [...new Set(rows.map((r) => r.day))].sort().reverse();
+        $("days").innerHTML = table(["日付", "開いた人", "遊んだ人", "遊んだ回数", "クリア"], days.map((d) => {
+          const m = total(rows.filter((r) => r.day === d), "todays");
+          return [d.replace(/-/g, "/"), comma(m.opened), comma(m.players), comma(m.plays), comma(m.clear)];
+        }));
+      }
+
+      $("filters").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.k === "site") site = b.dataset.v; else if (b.dataset.k === "range") range = b.dataset.v; else mode = +b.dataset.v; draw(); };
+      const tip = (e) => { const d = e.target.closest("[data-t]"); if (d) $("tip").textContent = d.dataset.t; };
+      ["pointerover", "click", "focusin"].forEach((n) => $("bars").addEventListener(n, tip));
+      $("skip").onchange = () => { store.sushiNoCount = $("skip").checked ? "1" : ""; };
+
+      async function load() {
+        try {
+          const r = await fetch("/api/stats", { headers: { "X-Key": encodeURIComponent(key) } });
+          if (r.status === 403) { $("message").textContent = "合言葉がちがいます。デスクトップの「遊ばれた数」から開いてください。"; return; }
+          if (!r.ok) throw new Error(r.status);
+          all = await r.json();
+          store.sushiKey = key;
+          // 作った人のブラウザなので、はじめて開いたときは「数えない」にしておく
+          if (store.sushiNoCount === undefined) store.sushiNoCount = "1";
+          $("skip").checked = !!store.sushiNoCount;
+          $("message").hidden = true; $("all").hidden = false;
+          $("when").textContent = " " + new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) + " 時点。";
+          draw();
+        } catch (e) { if ($("all").hidden) $("message").textContent = "読み込めませんでした。少し待って、開き直してください。（" + e.message + "）"; }
+      }
+      load();
+      setInterval(() => { if (!document.hidden) load(); }, 60000);
+    </script>
+  </body>
+</html>
